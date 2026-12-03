@@ -1,57 +1,44 @@
-explain 执行计划。 mysql就不会去执行这条sql 而是返回一个报告。
+普通 `EXPLAIN` 展示执行计划，通常不实际执行查询；`EXPLAIN ANALYZE` 会执行查询，才能给出实际行数和耗时，使用前要注意查询成本。
 
-1. type 查询类型 
-2. key 实际用到的索引 为null 说明全盘扫描
-3. extra 使用了什么方式
-4. rows 优化器估计会扫描了多少行
-5. filtered 10% 优化器统计 返回的数据占比
+先看几个字段：
 
-## type：
+1. type：访问类型。
+2. key：选用的索引；NULL 表示没有选用索引，但要结合 type 判断。
+3. rows：优化器估算的扫描行数，不是实测值。
+4. filtered：估算经过该表条件过滤后保留的百分比。
+5. Extra：覆盖索引、条件下推、排序、临时表等信息。
 
-- all 全盘扫描 所有数据 
-- index 全索引扫描 没扫全表 但是查全部索引树。 通常查询字段都在二级索引树上 就直接全部扫索引树了 不需要回表。
-- range 范围查找 `between > < in()` 走索引的范围查找 在索引树上范围查找很快
-- ref 非唯一索引树上的等值查找 可能命中多个节点。 由于可能不是唯一的 会查出多条数据 
-- **eq_ref  连接查询** 
-	- 在使用join的时候 主表在从表中只会最多匹配到一条记录 通常是 从表使用了主键/唯一索引 作为关联条件。
-	- `SELECT * FROM a JOIN b ON a.id = b.a_id`;。
-	- 官方的核心理解是 每读驱动表一行  被驱动表（主表）最多返回一行数据 
-	- 本质原因是关联字段具有 PRIMARY KEY 或 UNIQUE 约束，
-	- 因此索引查找天然唯一，在二级索引上 最多只会命中一个节点。
-	- 若需要回表，也最多回表一次。
-- const 极速匹配 在一级索引树上 通过主键或者唯一索引 由于是唯一确定的 扫描到一条就停止。
-- system 表里只有一行数据 const的特例
+## type
 
-性能从低到高排序
+下面按常见访问方式由粗到细理解，不能据此机械给整条 SQL 排性能：
 
-## extra
+- ALL：全表扫描。
+- index：全索引扫描，扫描整个索引也有成本，常见于覆盖查询。
+- range：索引范围扫描，例如 BETWEEN、大小比较、部分 IN 查询。
+- ref：非唯一键或唯一索引前缀的等值访问，可能匹配多行。
+- eq_ref：连接时，对前面表的每个行组合，通过主键或所有列非 NULL 的唯一索引最多匹配一行。
+  - `SELECT * FROM a JOIN b ON a.id = b.a_id;`
+  - 若 b 是被驱动表，且 `b.a_id` 有合适的唯一非空索引，才可能是 eq_ref；普通索引不满足这个保证。
+- const：用主键或唯一索引完整等值匹配，最多得到一行，可作为常量处理。
+- system：表只有一行等特殊情形，是 const 的特例。
 
-- using index: 覆盖索引 查询所有列均来自索引树 不需要回表
-- using index condition 索引下推 回表了 但是在二级索引上预先过滤一批索引里的字段
-- using where 在mysql 的 server做where过滤  不一定没用索引 有可能用了索引  但是可能只过滤出来了部分条件。有些字段可能不在索引树里能做出判断， 还需要丢给server层走where条件再过滤一次。 using where 不一定就很慢 比如where id=1 也是using where 因为mysql还会在server层过滤一次id=1
-- using filesort ：mysql无法利用索引排序 只能把数据读取到内存中 在server层进行一次排序 非常耗CPU和内存
-  - SELECT * FROM user WHERE age = 20 ORDER BY create_time
-  - 只有age是单列索引 扫出来数据后 create_time是乱序的
-  - 解决方法：建立联合索引 就天然有序了
-- using temporary 使用临时表 为了完成查询 得建立一张内部临时表来存放中间结果 用完之后要删除
-  - distinct 去重： 数据无序的话 mysql就必须把数据都读到一个 带有唯一约束的临时表里 重复的插入不进去
-	  - 解决方案：如果有索引 想用的记录挨在一起 遇到重复的就不输出 就不用临时表
-  - 多表join 再order by：必须用临时表记录join结果 再使用using filesort进行文件排序 
-	  - join操作 是一个双层for循环 拿外层循环的数据 遍历内层循环 找到where匹配的 做连接 外层叫做驱动表 内层叫做被驱动表。
-	  - 如果orderby条件在驱动表上  并且驱动表做了索引 那么join后的数据一定是按照orderby条件有序 不会产生文件排序。其他情况都要文件排序 都是无序的
-  - group by:聚合操作 在这个阶段 主要是由于group by无法利用索引完成分组操作。 比如接的是select gender count(\*) 就必须使用一个临时表 在临时表中完成分组 再计算count。
-	  - 只要让gender属性走索引 就顺序读取索引树就好了
+## Extra
 
+- `Using index`：查询所需列由索引覆盖，通常无需为取列回表。
+- `Using index condition`：ICP，在索引中先过滤，再对通过条件的记录按需回表。
+- `Using where`：还要用 WHERE 条件过滤。不代表没有索引，也不能单凭它判断慢。
+- `Using filesort`：需要额外排序，可能在内存完成，也可能使用磁盘，不是看到名字就已经落盘。
+  - `SELECT * FROM user WHERE age = 20 ORDER BY create_time;`
+  - 只有 age 单列索引时，筛选结果不保证按 create_time 排序；合适的 `(age, create_time)` 可能避免额外排序。
+- `Using temporary`：需要内部临时表保存中间结果，可能在内存，也可能转到磁盘。
+  - DISTINCT：某些计划需要临时表去重，有序索引也可能帮助直接去重。
+  - JOIN 后 ORDER BY：是否排序、是否用临时表，取决于连接顺序、算法和排序字段，不能断言所有 JOIN 都需要。
+  - GROUP BY：无法利用索引完成分组时，可能需要临时表。比如按 gender 计数，合适的 gender 索引可帮助有序分组。
 
-## 总结
+## 排查顺序
 
-1.先看type 
-	如果是All 说明走了全盘扫描 优先考虑设计索引 避免全盘扫描
-2.看key
-	如果是null 说明完全没用索引 可能是索引设计错误
-3.看rows
-	也就是实际扫描的行树 如果rows很小 根本不需要优化。 rows实际上比type更有说明力。
-4.看extra
-	重点看有没有using filesort、using temporary 说明排序 分组 去重需要优化
-5、结合sql语句分析
-	看是不是可以设计联合索引
+1. 看 type 和 key：确认扫描方式和实际索引。ALL 在大表高频查询上值得关注，但小表或返回大部分行时也可能合理。
+2. 看 rows、filtered：估算要处理多少数据，注意统计信息可能不准。
+3. 看 Extra：排序、临时表、回表是否构成主要成本。
+4. 结合 SQL 和索引定义，判断是否需要联合索引或改写。
+5. 对可安全执行的查询，用 `EXPLAIN ANALYZE` 或实际指标验证，避免只优化计划外观。
