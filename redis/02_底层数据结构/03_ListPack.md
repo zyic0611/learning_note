@@ -1,17 +1,19 @@
 ## ListPack
-redis5.0引入 7.0后完全舍弃ziplist 为了解决连续更新的问题
+
+Redis 5.0 引入，最初用于 Stream；7.0 起在 Hash、ZSet 和 quicklist 节点中替代 ziplist。核心改进是**不再记录前一个节点的长度，避免连锁更新**。
+
 ### entry结构修改
 
 - encoding 当前节点的编码类型
 - data 真实数据
-- element-tot-len 当前节点的总长度！
+- backlen：当前 entry 的 encoding 与 data 合计长度，不包含 backlen 自身
 
-记录自己节点的长度，并且**放在尾部**。由于不记录前一个节点的大小，不管前面插入多大的都关系，后面的节点全部不用改变自己内部的长度字段。
+把自身编码和数据的长度放在尾部。前面的节点变大，不会迫使后续节点修改长度字段。仍然是连续内存，所以插入、删除仍可能需要搬移数据，并不是都变成 O(1)。
 
 ### 反向遍历
 
-- 指针停在当前节点的最末尾时候，读一下自己节点的总长度 指针剪一下，找到节点的首地址 往前走一个地址 就是到上一个节点了。实现了双向遍历功能。
+- 从当前 entry 起点向前一个字节，就来到前一 entry 的 backlen 末尾；反向解码得到其 encoding+data 长度，再结合 backlen 自身占用的字节数，退到前一 entry 的起点。
 
 ### 顺序遍历
 
-只要走过了头部 来到entry内部。encoding里包括了data的类型和数据长度。知道了encoding的长度和data的长度，自身的总长度就是encoding占用字节数+data的字节数+prevlen/element_tot_len总字节数。就可以一个entry一个entry的遍历。
+读取 entry 的 encoding，就能确定数据表示和长度。跳过 encoding、data 以及对应的 backlen，即可到达下一个 entry。这里没有 ziplist 的 prevlen 字段。
