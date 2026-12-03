@@ -13,20 +13,16 @@
    - 阻塞单线程（核心 ： redis处理命令采用的是单线程 如果用HGETALL去读取一个很多元素的hash 或者del一个50MB的String 主线程会被卡住 此时别的客户端无法请求redis。
    - 高危命令：
      - String：GET 大value DEL大value 
-     - 集合： HGETALL 获取所有哈希对 KEYS *获取所有等
-   - 网络拥堵 一个1mb的大key qps为1000的时候 每秒都会产生1gb的网络流量 打满网卡 拖死其他服务。所以redis平静下来不止是cpu 还有网络带宽 
+     - 集合： HGETALL 获取所有哈希对 
+   - 网络拥堵 一个1mb的大key qps为1000的时候 每秒都会产生1gb的网络流量 打满网卡 拖死其他服务。所以redis大key还会影响网络带宽 
    - 集群倾斜  在redis cluster中 大key只会落在某一个固定的节点上  （因为key通过CRC16后再取模16384 计算出来的哈希槽固定）会导致该节点内存远超其他节点 触发oom 或者在扩容缩容迁移data的时候容易falure
 3. 排查大key
-   - `redis-cli --bbigkeys ``
-     - 官方自带 
-     - 只能找出每种类型的top1 对于集合 他统计的是元素个数 不是内存大小
-   - `memory usage <key>` 精准计算某个key的占用大小
-   - `离线rdb分析[最推荐 企业级]` 使用开源工具 redis-rdb-tools或其他 离线解析rdb快照文件 
-     - 完全不影响线程redis性能 可以导出所以大key详细csv报表
-4. 治理策略
+   - `redis-cli --bigkeys ` 官方的命令
+   - 离线rdb分析 离线解析rdb快照文件  完全不影响线程redis性能 可以导出所以大key详细csv报表
+1. 治理策略
    - 拆分 比如一个10万的大hash 用取模算法拆分成100个小hash 每个hash存1000个
    - 压缩 对于纯文本大json 用java的snappy或者gzip进行压缩 读取再解压 。 是用空间换CPU
-   - 避免全量操作：禁用hgetall smembers keys*  使用hscan sscan 分批次迭代读取
+   - 避免全量操作,需要读取的时候使用分批读取的指令
    - 异步安全删除 redis4.0以上 不用del删除大key 强制要求使用unlink 会把解除关联操作放在主线程 释放内存给后台线程异步执行 防止阻塞。 unlink本身并不是完全异步 value非常巨大的话 解除引用本身也有成本
 
 
@@ -40,9 +36,9 @@
 并且哈希分片解决的事容量的问题 不是热点的问题。
 
 1. 危害
-   - 打爆单点  redis集群也害怕并发 因为经过hash槽计算 这个热key永远只会打向一台机器 几万qps会直接把一个节点的cpu和网卡打满 节点瘫痪
-   - 引发击穿 节点瘫痪或者热key突然失效 流量会穿透redis 把底层mysql打死 。缓存击穿可能引发服务雪崩。
-2. 排查热key
+   - 打爆单点  redis集群也害怕并发 因为经过hash槽计算 这个热key永远只会打向一台机器 几万qps会直接把一个节点的**cpu和网卡**打满 节点瘫痪
+   - 间接引发缓存击穿 节点瘫痪或者热key突然失效 流量会穿透redis 把底层mysql打死 。缓存击穿可能引发服务雪崩。
+1. 排查热key
    - redis-cli --hotkeys 前提是内存淘汰策略是lfu
    - 客户端本地收集：侵入性强  在redis客户端(lettuce/redisson)进行拦截 用一个本地滑动窗口统计每个key访问次数 超过阈值 报警
    - 代理层发现 :最优雅 有redis代理网关（proxy。统计代码写在proxy 对业务代码完全透明
