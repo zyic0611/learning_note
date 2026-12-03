@@ -4,6 +4,16 @@
 
 笔记主要用于面试准备。目标是让作者愿意读下去，复习时快速抓住重点，理解后能用自己的话讲清原理，并应对追问。保留作者原来的表达和推演方式，不写成教科书、百科或标准答案。
 
+## 目标仓库与获取方式
+
+- 仓库：`https://github.com/zyic0611/learning_note.git`
+- 作者 Mac 上的本地路径：`/Users/bytedance/learning_note`（即 `~/learning_note`）。其他机器使用当前环境中合适的目录，不假设这个路径存在。
+- 主分支：`master`；默认整理分支：`notes/refine`。
+- 优先复用已经存在、且 `origin` 指向上述地址的仓库。没有本地副本时，执行 `git clone https://github.com/zyic0611/learning_note.git`，进入克隆目录后读取根目录的 `AGENTS.md`。
+- 开始整理前检查 `git status`、当前分支和远端地址，再执行 `git fetch origin 'refs/heads/*:refs/remotes/origin/*'` 获取最新分支信息。有未提交内容时保留，不直接覆盖。
+- 远端已有 `notes/refine` 时接续该分支；本地尚不存在时，可用 `git switch --track origin/notes/refine`。远端也不存在时，从最新 `origin/master` 建立 `notes/refine`。
+- 本地分支已存在时，在工作区干净的前提下用 `git merge --ff-only origin/notes/refine` 同步；明确选择 `master` 时同步对应的 `origin/master`。遇到分叉或冲突先核对差异，不强行重置。
+
 ## 范围与修改方式
 
 - 每次只整理用户指定的文件夹及其子目录，没有指定范围时先确认文件夹。
