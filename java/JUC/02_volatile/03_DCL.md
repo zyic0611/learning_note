@@ -1,24 +1,16 @@
-Double-Check Locking 双重检查锁定 在多线程环境下 实现延迟初始化的优化手段。 一般用于编写 单例模式 Singleton。
-
-核心目的： 保证线程安全的情况下尽可能减少加锁带来的性能开销。
-
-## 代码
+DCL（Double-Checked Locking，双重检查锁定）用于延迟初始化：初始化时加锁，初始化完成后走无锁读取路径。
 
 ```java
 public class Singleton {
-    // 关键点 1：必须使用 volatile 修饰
     private static volatile Singleton instance;
 
     private Singleton() {}
 
     public static Singleton getInstance() {
-        // 第一次检查：如果不为空，直接返回，避免进入同步代码块，极大地提升高并发性能
-        if (instance == null) { 
-            // 关键点 2：只在第一次初始化时加锁
-            synchronized (Singleton.class) { 
-                // 第二次检查：防止多个线程同时通过了第一次检查，排队进入锁后重复创建对象
-                if (instance == null) { 
-                    instance = new Singleton(); 
+        if (instance == null) { // 已初始化时避免再进入同步块
+            synchronized (Singleton.class) {
+                if (instance == null) { // 排队期间别人可能已经创建
+                    instance = new Singleton();
                 }
             }
         }
@@ -27,41 +19,18 @@ public class Singleton {
 }
 ```
 
-第一次检查 是无锁检查 如果已经初始化过 就直接返回 
+## 两次检查分别解决什么
 
-第二次检查 是有锁检查 拦截在极短时间内 并发通过无锁检查 确保只有一个线程可以进行new操作。
+第一次检查减少重复加锁。两个线程可能同时看到 null，所以进入锁以后还要再检查一次，避免排队线程重复创建。
 
-## 为什么要加volatile
+## 已经加 synchronized，为什么还要 volatile
 
-加synchronized重锁 只能保证临界区内的代码是单线程执行的 不能阻止临界区内的代码指令重排。
+**读取路径没有都使用同一把锁。** synchronized 的安全发布关系依赖读方也获取该监视器，而第一次检查不在同步块中，所以不能只靠写方加锁保证这条路径。
 
+可以把对象创建概念上拆成分配内存、初始化字段、发布引用。没有正确同步时，其他线程可能观察到非 null 的引用，却没有观察到完整初始化的状态。“1 → 3 → 2”是解释这种现象的模型，不是要求 JVM 一定按三条指令执行。
 
+volatile 写发布引用，读方通过 volatile 读观察到它后，也能看到发布前的初始化写入。这同时约束了有害重排序和可见性。
 
-根源在于 `instance=new Singleton()` 并非原子操作 会被分成3部分
+## 使用边界
 
-1 分配内存空间：为该对象在堆上分配一块空白内存
-
-2 初始化对象： 执行singleton的构造方法 填充每个属性值
-
-3 将内存地址赋值给引用：让instance变量指向这块内存地址
-
-
-
-### 指令重排 会导致 1-3-2 乱序
-
-多线程情况下：
-
-1：线程a进入同步快 执行1 分配内存 3赋值引用 但是还没执行2 对象没被初始化 但是此时instance已经不为空
-
-2：线程b刚好调用 getInstance() 来到了第一次检查 检查通过 因为instance已经不为空
-
-3：此时初始化还没执行 线程b拿到的是一个内容为空白/默认零值的半成品对象 此时如果调用对象的方法或者读取属性 就会抛出错误
-
-
-
-### volatile就可以防止 2 3重排  :
-
-- 在 `instance = new Singleton();` 的写操作之前，强制插入一个 **StoreStore 屏障**。
-
-- 这个屏障的物理意义是：**它保证了步骤 2（构造函数中的所有普通写操作，即初始化属性）必须在步骤 3（将地址赋值给 volatile 引用）之前全部完成并刷新到主内存。**
-
+DCL 解决初始化和安全发布，不能让单例内部所有可变状态自动线程安全。构造器也不能把 this 提前泄漏出去。简单场景可以用静态持有者或枚举，交给类初始化机制管理唯一实例。

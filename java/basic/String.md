@@ -1,91 +1,71 @@
 # String
 
-String对象一旦被创建 在内存里的值就不可辨。
+**String 不可变，说的是对象内容不变，引用变量仍然可以指向另一个对象。**
 
 ```java
 String s = "Hello";
-s = s + " World"; 
-System.out.println(s); // 输出 Hello World
+s = s + " World";
+System.out.println(s); // Hello World
 ```
 
-实际上这里的s只是一个引用 并没有改变string在内存里的值。 当执行s+"xxx"  是在堆内存里重新开辟空间 存入 整个字符串 然后修改s的指向。
+原来的 `"Hello"` 没有被修改，拼接得到新的字符串，`s` 改为指向结果。
 
+## 为什么设计成不可变
 
+字符串经常作为配置、路径和 Map 的 key。如果内容能被别人改掉，传给方法的参数或哈希键就会在使用过程中变样。不可变让字符串可以安全共享，也让字符串常量池复用和哈希值缓存更容易实现。
 
-## string为什么是不可变得
+多个线程可以安全读取同一个 String 对象，但共享的引用变量如果要在不同线程间更新，仍然需要解决可见性问题。
 
-1. 天生线程安全 如果无法被修改 则多线程并发读安全
-2. 安全性 网络连接url 数据库账号密码是string 如果string可以被修改 不安全
-3. 是实现字符串常量池复用的前提
-
-## 字符串常量池
-
-1. 字面量赋值
+## 字面量、new 和常量池
 
 ```java
 String s1 = "Java";
 String s2 = "Java";
-```
-
-当jvm看到"java" 会去字符串常量池寻找 找到了就指向 找到不到就创建
-
-所以s1==s2 指向内存同一个对象 节约内存
-
-2. new关键字
-
-```java
 String s3 = new String("Java");
+
+System.out.println(s1 == s2);      // true
+System.out.println(s1 == s3);      // false
+System.out.println(s1.equals(s3)); // true
 ```
 
-只要看到new关键字 就回去堆内存里开辟一个新空间 创建一个全新的String对象 同时也会去常量池看有没有 没有顺手创建
+字面量引用的是驻留字符串，相同内容的字面量可以复用同一个对象。`new String(...)` 在语义上创建不同的 String 对象，所以内容相等也不代表引用相等。
 
-## StringBuilder
+“这一行创建几个对象”要看字面量之前是否已驻留，不能固定回答两个；底层字符存储也可能共享。JDK 9 起 String 的常见实现用 `byte[]` 加编码标记，不再总是 `char[]`。
 
-既然字符串不可变 如果在for循环里拼接字符串 就会产生很多的中间对象 撑爆内存 不断触发gc 导致内存卡顿
-
-- StringBuilder 可变得 调用append()方法 是直接在原有内存空间上修改内容 不产生中间对象
-- StringBuffer 所有方法都加了synchronized锁 线程安全
-
-
-
-## 编译器优化
+## 拼接什么时候能复用
 
 ```java
-String c = "HelloWorld"; String d = "Hello" + "World";
-```
+String c = "HelloWorld";
+String d = "Hello" + "World";
+System.out.println(c == d); // true，常量表达式在编译期合并
 
-+号不会产生新的对象 javac在编译器看到两个纯粹的字符串字面量+在一起 则值永远不会变 则直接合并了 所以c==d
-
-## 运行期拼接
-
-```java
 String a = "Hello";
 String b = "World";
-String c = "HelloWorld";
 String e = a + b;
+System.out.println(c == e); // false，运行期拼接结果不是驻留字面量
 ```
 
-e的值要到运行的时候才知道 a和b是什么 是变量 对于javac来说 变量的值在运行前是不可知的。
+如果变量是符合条件的 `final` 编译期常量，也可以参与常量折叠。普通变量不属于这类常量，不能只根据当前赋的值判断引用相等。
 
-在jvm运行期 java底层会new一个StringBuilder 然后调用append(a) append(b) 然后使用toString-->String
+JDK 8 的常见编译方式把拼接转成 `StringBuilder`；JDK 9 起通常用 `invokedynamic`，具体策略交给运行时。**记住语义即可，不要把某一版编译器的实现当成所有版本都固定的步骤。**
 
-只要调用了new 就在堆内存里开辟一个全新的 所以c!=e
+## StringBuilder 和 StringBuffer
 
+循环里反复 `s = s + part`，每次都要得到包含已有前缀的新结果，长字符串会带来大量复制。单线程累积内容可以用 `StringBuilder.append()`，它维护可变缓冲区，容量不足时再扩容，最后 `toString()` 得到 String。
 
+`StringBuilder` 不保证线程安全。`StringBuffer` 对主要操作做同步，但多次调用组成的业务动作仍可能需要额外同步。局部拼接通常直接用 StringBuilder。
 
-## Srting.intern()
+## intern 的作用和代价
 
-强行把字符串塞进常量池 返回常量池里的内容。
+`intern()` 返回内容相同的驻留字符串：池里有就返回已有对象，没有就建立驻留关系。**调用不会修改原变量，想复用返回值需要接住它。**
 
-对一个字符串对象s调用s.intern jvm会去查看StringPool里有没有 底层调用equals看内容是否相同
+```java
+String province = rs.getString("province");
+if (province != null) {
+    province = province.intern();
+}
+```
 
-- 如果有了 返回StringPool里的地址
-- 如果没有 就在StringPool里创建【JDK7后会把堆里原本那个s对象的引用放进常量池里 然后返回这个常量池里的地址
+数据库读出的省份名称如果大量重复，驻留有机会减少长期保留的重复字符串。收益取决于重复率、对象生命周期和已有引用，读出的临时对象也不是调用完就马上回收。
 
-调用完不会改变s本来指向的地址 是返回一个StringPool里的地址 s原本如果指向heap 调用后还是。
-
-### 为什么要有 `intern()`？（架构师视角）
-
-假设你的系统要从数据库里读取 100 万个用户的“所在省份”。因为是从数据库读出来的，Java 底层会在**堆内存**里 `new` 出 100 万个 String 对象。 但实际上全中国只有 30 多个省份，这 100 万个对象里有大量内容是重复的（比如有 10 万个 `"浙江省"`）。这就造成了极其恐怖的内存浪费！
-
-**破局方法：** 在读取的时候调用一下 `intern()`：`String province = rs.getString("province").intern();` 这样，虽然数据库读出了 100 万次，但最终这 100 万个变量都会指向常量池里仅有的 30 多个地址。**堆内存里的那 100 万个废弃对象就会被 GC（垃圾回收器）迅速清理掉**。内存占用瞬间降低 99%！
+驻留本身有查找和维护成本。低重复率或数量不受控的数据不适合随意 `intern()`，也可以使用业务范围内的字典复用。
