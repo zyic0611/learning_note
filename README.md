@@ -36,7 +36,7 @@ learning_note/
 | 存储与消息 | [mysql](mysql) | 42 | B+ 树、索引、MVCC、锁、日志、主从与分库分表 |
 | 存储与消息 | [redis](redis) | 38 | 数据结构、线程模型、持久化、集群、分布式锁、缓存三问 |
 | 存储与消息 | [rabbitmq](rabbitmq) | 27 | AMQP 模型、Exchange 路由、可靠性投递、削峰、消费语义 |
-| 存储与消息 | [kafka](kafka/README.md) | 27 | 分区日志、生产者 acks、消费组与 Offset、ISR/HW、事务边界 |
+| 存储与消息 | [kafka](kafka/00_核心模型与整体架构/01_分区日志.md) | 24 | 分区日志、生产者 acks、消费组与 Offset、ISR/HW、事务边界 |
 | 存储与消息 | [es](es) | 3 | 分布式读写原理、mapping 与分词、与 MySQL 的数据一致性 |
 | 分布式与微服务 | [微服务](微服务) | 76 | 一个请求从 DNS 到 RPC 的全链路，以及 RPC 的治理与稳定性 |
 | 分布式与微服务 | [springboot生态](springboot生态) | 10 | IoC/AOP、Bean 生命周期、循环依赖、事务失效、自动装配、Security |
@@ -76,7 +76,7 @@ learning_note/
 - **Kafka**：分区日志 → 生产者 acks/重试/幂等 → 消费组/Offset/Rebalance → ISR/HW/LEO → 事务与双写边界 → 积压/顺序/回放推演
 - **ES**：index/mapping/analyzer → 分布式读写 → 与 MySQL 的一致性取舍
 
-入口：[Kafka 原理复盘](kafka/README.md)、[MySQL 整体架构](mysql/00_基础与架构层/01_MySQL整体架构.md)、[Redis 线程模型](redis/03_线程模型和执行原理/03_线程模型.md)
+入口：[Kafka 分区日志](kafka/00_核心模型与整体架构/01_分区日志.md)、[MySQL 整体架构](mysql/00_基础与架构层/01_MySQL整体架构.md)、[Redis 线程模型](redis/03_线程模型和执行原理/03_线程模型.md)
 
 ### 3. 分布式与微服务
 
@@ -129,7 +129,7 @@ learning_note/
 4. **横向对比**：同类方案的取舍，例如 `CAS` vs 锁、`CopyOnWrite` vs `ConcurrentHashMap`、G1 vs ZGC、Kafka vs RabbitMQ。
 5. **落到排查**：把机制映射回可观测指标和命令。
 
-目录和文件普遍用 `01_`、`02_` 前缀编号，**编号就是建议的阅读顺序**；同一主题内先基础、再底层、最后架构与实战。Kafka 目录另有一份按机制串联的独立索引：[kafka/README.md](kafka/README.md)。
+目录和文件普遍用 `01_`、`02_` 前缀编号，**编号就是建议的阅读顺序**；同一主题内先基础、再底层、最后架构与实战。Kafka 从 [分区日志](kafka/00_核心模型与整体架构/01_分区日志.md) 建立整体模型。
 
 ---
 

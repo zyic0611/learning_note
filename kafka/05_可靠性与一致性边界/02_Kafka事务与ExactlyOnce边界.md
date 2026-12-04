@@ -1,51 +1,34 @@
-# Kafka 事务与 Exactly Once 边界
+# Kafka 事务原子提交什么
 
-**Kafka 事务原子绑定“输出消息 + 输入消费组 Offset”，不绑定应用所有业务行为。**
-
-## 应用同时读与写
+**同一 Kafka 集群内，把输出记录与输入消费组位点放进同一事务。** MySQL、HTTP、邮件等外部副作用不自动加入。
 
 ```text
-Topic A：订单金额 100 元，Offset=5
-→ 应用作为 Consumer 读取、计算税额
-→ 应用作为 Producer 写 Topic B：税额 10 元
-→ 将 A 的下一位置 6 加入同一事务
+读取 Topic A 的 Offset=5，金额100
+计算税额 → 写 Topic B 的结果10
+把 A 的下一恢复位置6加入事务
+提交事务
 ```
 
-Topic 是存储集合，不是消费者。A、B 必须处于同一 Kafka 集群，才能使用这种跨分区事务绑定。
+提交时，输出与组位点按同一事务的结果生效，输出达到相应读取边界后对 read_committed 下游可见；中止则隔离输出、不推进位点，允许重读计算。记录可以已经物理追加，中止不要求把它立即删掉。
 
-## 原子提交什么
+事务提交不提供跨分区某一瞬间的全局读取快照，不能把最终一致的事务结果理解成所有分区同时可见。
 
-| 事务结果 | B 的本次输出 | A 的组进度 |
-| --- | --- | --- |
-| 提交 | 对 read_committed 下游可见 | 推进到 6 |
-| 中止 | 对 read_committed 下游不可见 | 不推进，允许重读 5 |
-
-输出可能先物理追加；回滚不要求物理删掉，而是通过事务标记与隔离读取屏蔽。`read_uncommitted` 下游不享受这套可见性保证。
-
-## 调用顺序
+## 调用链路与读取条件
 
 ```text
-配置稳定的 transactional.id → initTransactions()
-poll 输入 → beginTransaction()
-→ send 输出
-→ sendOffsetsToTransaction(安全下一位置, 消费组元数据)
-→ commitTransaction()
+initTransactions → beginTransaction → send 输出
+    → sendOffsetsToTransaction(安全下一位置, 消费组元数据)
+    → commitTransaction
 ```
 
-输入关闭自动提交，Offset 不能另行普通提交。失败按错误类型中止/恢复；读取位置已前进，中止后需正确重置或重建消费，不能直接跳过失败输入。
+输入关闭自动提交，不再另行普通提交这份位点；处理事务输入、读取事务结果时应使用合适的 read_committed 隔离。
 
-## 协调与恢复
+中止不会自动回滚 Consumer 的本地读取位置，重试要恢复相应输入。提交响应超时也不证明事务失败，按 API 错误类型恢复，不能一律重新执行外部副作用。
 
-Transaction Coordinator 位于 Broker，利用内部 `__transaction_state` 记录事务状态，协调参与分区的提交/中止标记。
+## 协调器与旧实例隔离
 
-提交决定已持久成立时，应用宕机后仍可完成提交；响应超时不证明事务失败。未完成事务可最终被中止。
+Transaction Coordinator 通过 `__transaction_state` 记录状态，协调各参与分区写提交或中止标记；宕机后可依据决定继续恢复。
 
-稳定 `transactional.id` 和 Epoch 用于恢复并隔离旧生产者，防止旧实例继续提交。不同并行任务实例不能随意共用同一事务身份。
+逻辑 Producer 通常使用稳定的 transactional.id，并与并行实例区分。Epoch 等状态帮助新实例隔离旧 Producer，防止旧实例继续写入或提交。
 
-## 外部副作用不在事务内
-
-```text
-MySQL 扣款成功 → Kafka 事务中止 → 输入重读 → 再次尝试扣款
-```
-
-纯计算可以重算；外部扣款必须业务幂等。Exactly Once 指有效 Kafka 处理结果，不是处理代码只执行一次，也不提供跨任意外部系统的原子性。
+**恰好一次 Kafka 结果，不等于跨系统恰好一次。** MySQL 扣款成功后 Kafka 事务中止，输入重读仍可能再次扣款，数据库侧必须自行防重。

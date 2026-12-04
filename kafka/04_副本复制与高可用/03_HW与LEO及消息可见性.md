@@ -1,39 +1,27 @@
-# HW 与 LEO 及消息可见性
+# 复制、可读与恢复的几种位点
 
-**LEO 看副本追加到哪里；HW 看已复制提交到哪里；消费组 Offset 看业务从哪里恢复。**
+| 位点 | 含义 |
+|---|---|
+| LEO | 某个副本下一追加位置，Leader、Follower 各自有一个 |
+| HW | 复制提交边界，普通读取不返回 Offset ≥ HW 的尾部 |
+| LSO | 事务稳定边界，按排他边界表达，read_committed 只读取其前方 |
+| committed Offset | 消费组保存的下一恢复位置，不是副本水位 |
 
-## 三种位置
-
-| 位置 | 所属 | 含义 |
-| --- | --- | --- |
-| LEO | 每个副本 | 下一条追加记录的逻辑 Offset |
-| HW | 日志复制状态；此处看 Leader | 普通消费者只能读 Offset < HW |
-| committed Offset | Group + Topic + Partition | 恢复消费的下一读取位置 |
-
-LEO 不是字节位置；Leader 和 Follower 都有自己的 LEO。
-
-## 一个例子
+## 用三副本看 HW
 
 ```text
-Offset：   0  1  2
-Leader：  [A][B][C] → LEO=3
-F1：      [A][B][C] → LEO=3
-F2：      [A][B]    → LEO=2
-
-三者都在 ISR，Leader 当前 HW=2
-→ A、B 可读；C 尚不可读
+Leader：[A][B][C]，LEO=3
+F1：    [A][B][C]，LEO=3
+F2：    [A][B]，   LEO=2
+三者都在ISR，HW=2 → A、B可读，C还不可读
 ```
 
-基础模型可理解为：HW 根据 Leader 已知的 ISR 成员复制进度最小值推进。
+基础理解是同步副本已有的共同前缀。实际由 Leader 已知进度推进，通知有延迟，ISR 变更与加入过程也影响更新，不能直接取所有副本瞬时 LEO 的最小值。
 
-**不是所有副本实际 LEO 的实时最小值。** Leader 获知进度有延迟；水位推进受同步集合、成员变化等规则约束。ISR 外落后副本不直接按普通 ISR 模型拖住水位。
+**acks=1 允许先确认本地追加，不降低 HW 读取边界。** 当前版本的最低 ISR 对水位的约束见 [ISR](02_ISR与min.insync.replicas.md)。
 
-## 与 acks 的关系
+## 事务为什么还需要 LSO
 
-```text
-acks=1：  Leader 追加 C → 可回复成功 → 后续复制、HW 越过 C
-acks=all：Leader 追加 C → 复制提交、最低门槛满足 → 可回复成功
-```
+按这里的排他边界，LSO 可理解为 HW 与最早尚未稳定结束的事务起点中的较小者。比如 HW=10、最早未结束事务从5开始，read_committed 暂时读不到5及以后的部分，包括后面的非事务记录。
 
-`acks=1` 只降低生产确认要求，不降低消费者 HW 可读边界。
-
+事务结束后稳定边界再推进，read_committed 还会过滤中止事务。read_uncommitted 可读 HW 前的事务记录，不等于能读未复制提交的尾部。
