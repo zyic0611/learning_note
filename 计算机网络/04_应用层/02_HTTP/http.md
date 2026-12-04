@@ -1,3 +1,20 @@
+## HTTP 定义请求与响应的语义和格式
+
+HTTP 是应用层协议。方法、资源路径、头部、状态码和消息正文，让接收方知道字节表示怎样的请求或响应。
+
+以 HTTP/1.1 为例：
+
+```http
+POST /users HTTP/1.1
+Host: example.com
+Content-Type: application/json
+Content-Length: 14
+
+{"name":"Tom"}
+```
+
+POST 是方法，/users 是路径，Content-Type 描述载荷类型，JSON 是请求正文；响应再通过状态码、头部和正文表达结果。JSON 不是 HTTP 本身，HTTP/2、HTTP/3 的线上表示也不沿用这份文本请求行格式。
+
 ## 无状态与长连接是两回事
 
 HTTP 无状态表示每个请求的语义不依赖服务器自动记住前一次请求。应用可以通过 Cookie、Session、Token 等关联用户状态。
