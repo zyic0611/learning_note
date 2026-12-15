@@ -11,4 +11,4 @@ ARP（Address Resolution Protocol，地址解析协议）用于 **IPv4 链路上
 3. 对应设备回复自己的 MAC，比如 `aa:bb:cc:dd:ee:ff`。
 4. 缓存这份映射，用它封装后续帧。
 
-**IP 与 MAC 属于不同层，ARP 建立当前链路上的地址映射。**IPv6 使用邻居发现 NDP 等机制，不使用 ARP。
+**IP 与 MAC 属于不同层，ARP 建立当前链路上的地址映射。** IPv6 使用邻居发现 NDP 等机制，不使用 ARP。
