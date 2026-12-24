@@ -2,8 +2,6 @@
 
 HashMap 线程不安全；Hashtable、`Collections.synchronizedMap` 是给整张表加一把锁，读写全串行，并发度低。ConcurrentHashMap 的思路是**把锁拆小 + 读操作不加锁**，让多个线程尽量并行。
 
-**它只保证单个操作线程安全，多个操作组合起来不是原子的。** `get` 后计算再 `put` 仍可能丢更新，要按场景用 `putIfAbsent`、`compute`、`merge` 这些原子复合方法。
-
 ## 两代结构：JDK 7 分段锁 → JDK 8 桶锁 + CAS
 
 | | JDK 7 | JDK 8 |
@@ -47,14 +45,14 @@ JDK 8 的 `table` 是延迟初始化的：第一次 put 才建数组（默认长
 - 迁移一个桶时，按 `hash & oldCap` 拆成低位、高位两条链，分别放到新表的 `i` 和 `i + oldCap`，和 HashMap 扩容一个思路。
 - 旧桶搬完后放一个 `ForwardingNode`（hash = -1，指向新表）做标记：
   - get 遇到它 → 去新表查；
-  - put、remove、compute、merge 等写操作遇到它 → 调用 `helpTransfer` 帮忙扩容，再继续。
+  - put、remove 等写操作遇到它 → 调用 `helpTransfer` 帮忙扩容，再继续。
 - 所有桶搬完，由最后一个干完活的线程把新表替换上去。
 
 ### helpTransfer：路过也搭把手的“协作式扩容”
 
 扩容要复制整张表，一个线程搬太慢。`helpTransfer` 的思路是：**扩容期间，谁路过谁帮忙，把大任务拆成小段分着干，别让写线程干等。**
 
-**什么时候触发**：写操作（put、remove、compute、merge 等）定位到某个桶时，发现桶头是 `ForwardingNode`，说明这个桶已经搬走、整表正在扩容，就调用 `helpTransfer(tab, f)`。get 不调用它，直接去新表查。
+**什么时候触发**：写操作（put、remove 等）定位到某个桶时，发现桶头是 `ForwardingNode`，说明这个桶已经搬走、整表正在扩容，就调用 `helpTransfer(tab, f)`。get 不调用它，直接去新表查。
 
 **它做了哪几件事**：
 
@@ -88,17 +86,6 @@ JDK 8：用 `baseCount` + `CounterCell[]` 分散计数竞争（和 LongAdder 一
 
 树桶在桶数组里放的是 `TreeBin`，不是 `TreeNode`：红黑树旋转会让根节点变化，桶里需要一个稳定的外壳，`TreeBin` 持有根节点 root，还维护一条按插入顺序串起来的链表。特殊节点的 hash 都是负数：ForwardingNode 是 -1，TreeBin 是 -2，所以普通节点的 hash 要保证非负。
 
-## 复合操作：两步别当一步
-
-| 方法 | 作用 |
-|---|---|
-| `putIfAbsent(k, v)` | key 不存在才放入 |
-| `computeIfAbsent(k, fn)` | 不存在时用函数算一个放进去，整个过程锁住这个桶 |
-| `compute(k, fn)`、`merge(k, v, fn)` | 原子地按旧值算出新值并写回 |
-| `replace(k, old, new)`、`remove(k, old)` | 值匹配才替换/删除 |
-
-注意：`computeIfAbsent` 的回调里**不要再更新同一个 map 的其他 key**，否则可能死锁或抛 `IllegalStateException`；回调要短，因为它持着桶锁。
-
 ## 面试常追问
 
 - **JDK 8 为什么用 synchronized 而不是 ReentrantLock？** 锁粒度已经细到桶头节点，不需要超时、可中断、公平、多 Condition 这些功能；synchronized 在 JDK 6 后有优化，无竞争开销小，而且异常自动释放，不用给每个桶额外建锁对象。
@@ -112,11 +99,11 @@ JDK 8：用 `baseCount` + `CounterCell[]` 分散计数竞争（和 LongAdder 一
 
 问“说说 ConcurrentHashMap 的原理”，按这条线答：
 
-1. **定位**：线程安全的哈希表，单个操作原子，多个操作组合不原子。
+1. **定位**：线程安全的哈希表，锁粒度细、读不加锁。
 2. **结构**：JDK 7 是 Segment 分段锁（默认 16 段，ReentrantLock）；JDK 8 改成 Node 数组 + 链表/红黑树，锁粒度细化到桶。
 3. **put**：空桶 CAS 放节点；桶非空时 synchronized 锁头节点再插入或更新；遇到 ForwardingNode 帮忙扩容；最后 addCount 判断扩容。
 4. **get**：不加锁，靠 volatile 读、ForwardingNode 转新表、TreeBin 读。
 5. **扩容**：多线程按区间协助迁移（写线程遇到 ForwardingNode 会 helpTransfer），按 `hash & oldCap` 拆高低位，旧桶放 ForwardingNode。
-6. **边界**：size 是估计值，迭代器弱一致，复合操作用 putIfAbsent / compute 等。
+6. **边界**：size 是估计值，迭代器弱一致。
 
 **一句话记住：** JDK 7 分段锁，JDK 8 锁桶头；空桶 CAS，冲突 synchronized，读靠 volatile 不加锁，扩容多线程一起搬，size 只是估计。
