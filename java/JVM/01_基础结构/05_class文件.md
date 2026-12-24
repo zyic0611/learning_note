@@ -1,132 +1,73 @@
 # class 文件
 
-## 先定位：class 文件是什么
+## 一句话定位
 
-class 文件是 JVM 能识别的二进制格式，描述一个类或接口的全部信息：版本、常量池、访问标志、字段、方法、字节码和属性。
+class 文件是 JVM 能识别、加载和执行的二进制字节码文件，描述一个类或接口：版本、常量池、访问标志、父类/接口、字段、方法、属性。
 
-**JVM 只认 class 文件格式**，不关心它是不是 javac 从 Java 源码编译来的。Kotlin、Scala 等语言只要编译成 class 文件，也能运行在 JVM 上，这就是 JVM 跨语言的基础。
+JVM 只关心 class 文件格式，不关心源码来自哪种语言。
 
-## 一个 class 文件长什么样
+## class 文件怎么来的
 
-按 JVM 规范，class 文件是一串紧凑的二进制数据，顺序固定：
+`.java` 源码经 `javac` 编译成 `.class` 文件，JVM 通过类加载器读取它，完成加载、验证、准备、解析和初始化，然后解释执行或 JIT 编译后执行字节码。
+
+**class 文件就是给 JVM 用的**。只要语言能编译出 class 文件，就能运行在 JVM 上，例如 Kotlin、Scala。
+
+## 整体结构
+
+顺序固定：
+
+**魔数 → 版本号 → 常量池 → 访问标志 → 类/父类/接口 → 字段表 → 方法表 → 属性表**
 
 | 部分 | 作用 |
 |---|---|
-| 魔数 magic | 固定 `0xCAFEBABE`，标识这是 class 文件 |
-| 版本号 minor/major | 编译产物的 class 文件版本，如 JDK 8 = 52、JDK 17 = 61 |
-| 常量池 constant_pool | 字面量 + 类、字段、方法的符号引用，其他部分通过下标引用它 |
-| 访问标志 access_flags | public、final、abstract、interface、enum 等 |
-| 类信息 this_class / super_class / interfaces | 当前类、父类、实现的接口，都存常量池下标 |
-| 字段表 fields | 字段的访问标志、名字、描述符和属性 |
-| 方法表 methods | 方法的访问标志、名字、描述符和属性，核心是 `Code` 属性 |
-| 属性表 attributes | 可扩展的附加信息：`Code`、`ConstantValue`、`LineNumberTable`、`Signature` 等 |
+| 魔数 | 开头固定 `0xCAFEBABE`，JVM 用来识别 class 文件 |
+| 版本号 | class 文件格式版本 |
+| 常量池 | 存字面量和符号引用，是 class 文件的核心 |
+| 访问标志 | `public`、`final`、`abstract`、`interface`、`enum` 等 |
+| 类/父类/接口 | 当前类、父类、实现的接口 |
+| 字段表 | 字段的访问标志、名字、描述符和属性 |
+| 方法表 | 方法的访问标志、名字、描述符和属性；方法体在 `Code` 属性里 |
+| 属性表 | 附加信息，如 `Code`、`ConstantValue`、`LineNumberTable` |
 
-## 魔数和版本号
+**常量池是重点。** 类名、父类名、字段名、方法名、类型描述符等，会以常量池下标的形式被其他结构引用。
 
-- 开头 4 个字节是魔数 `0xCAFEBABE`，JVM 加载时用它确认文件格式。
-- 接着是 minor version 和 major version，各 2 字节。**高版本编译出的 class 文件不能被低版本 JVM 加载**，会抛 `UnsupportedClassVersionError`。例如 JDK 8 编译出来 major 是 52，JDK 17 是 61。
+## 常量池和符号引用
 
-## 常量池：class 文件里最重要的部分
+class 文件里的常量池通常叫**静态常量池**，JVM 规范里叫 `constant_pool`。它主要存：
 
-常量池存两类东西：
+- **字面量**：数字、字符串等。
+- **符号引用**：类、字段、方法等目标的“名字 + 描述符”。
 
-- **字面量**：数值、字符串等，如 `CONSTANT_Integer`、`CONSTANT_Float`、`CONSTANT_Long`、`CONSTANT_Double`、`CONSTANT_String`、`CONSTANT_Utf8`。
-- **符号引用**：类、接口、字段、方法的名字和描述符，如 `CONSTANT_Class`、`CONSTANT_Fieldref`、`CONSTANT_Methodref`、`CONSTANT_InterfaceMethodref`、`CONSTANT_NameAndType`。
-
-几个要点：
-
-- 常量池下标从 **1** 开始，0 表示“不引用任何常量”；`constant_pool_count` 等于表项数 + 1。
-- `long` 和 `double` 占 **2 个表项**，计数时算两次。
-- 类、字段、方法、属性里凡是出现名字的地方，存的都是常量池下标，不重复存字符串。
-- 字节码里的方法调用、字段访问用的也是常量池里的**符号引用**，运行时才解析成直接引用，见 [动态链接深入](04_动态链接深入.md)。
-- class 文件里的常量池是静态的；类加载后会在方法区（JDK 8 起是元空间）生成**运行时常量池**，见 [常量池体系](07_常量池体系.md)。
-
-## 描述符：类型和签名怎么表示
-
-字段和方法的类型用描述符表示：`B` byte、`C` char、`S` short、`I` int、`J` long、`F` float、`D` double、`Z` boolean、`V` void；对象用 `L全限定名;`，数组在前面加 `[`。
-
-方法描述符 = `(参数列表)返回值`：
-
-- `String getName(int id)` → `(I)Ljava/lang/String;`
-- `void main(String[] args)` → `([Ljava/lang/String;)V`
-- `long add(long a, long b)` → `(JJ)J`
-
-## 字段和方法
-
-**字段表**：每个字段记录访问标志、名字（常量池下标）、描述符（常量池下标）和属性。`static final` 的基本类型或 String 常量可能带 `ConstantValue` 属性。
-
-**方法表**：每个方法记录访问标志、名字、描述符和属性，最重要的属性是 **`Code`**：
-
-- `max_stack`：操作数栈最大深度；
-- `max_locals`：局部变量表大小（slot 数）；
-- `code[]`：字节码指令；
-- `exception_table`：异常处理表（try-catch 的字节码表示）；
-- 其他属性：`LineNumberTable`（字节码偏移 → 源码行号）、`LocalVariableTable`（局部变量调试信息）、`StackMapTable`（类型检查用，加速字节码校验）等。
-
-抽象方法和 native 方法没有方法体，所以**没有 `Code` 属性**。
-
-## 属性表：可扩展的附加信息
-
-属性表是 class 文件可扩展的地方，统一格式是：属性名（常量池下标）+ 长度 + 内容。常见属性：
-
-| 属性 | 挂在哪里 | 作用 |
+| 符号引用 | 例子 | 含义 |
 |---|---|---|
-| `Code` | 方法 | 方法体：字节码、max_stack、max_locals、异常表 |
-| `ConstantValue` | 字段 | static final 常量的值 |
-| `LineNumberTable` | Code 内 | 字节码位置对应的源码行号 |
-| `LocalVariableTable` | Code 内 | 局部变量的名字、类型、作用域（调试用） |
-| `StackMapTable` | Code 内 | 类型检查用的栈映射帧 |
-| `Signature` | 类/字段/方法 | 保留泛型签名信息，反射可以拿到 |
-| `SourceFile` | 类 | 源文件名 |
-| `Exceptions` | 方法 | throws 声明的受检异常 |
+| 类/接口 | `java/lang/String` | 类的全限定名 |
+| 字段 | `java/lang/System.out:Ljava/io/PrintStream;` | 所属类、字段名、字段类型 |
+| 方法 | `java/io/PrintStream.println:(Ljava/lang/String;)V` | 所属类、方法名、参数和返回值 |
 
-## 两个特殊方法名
+`(Ljava/lang/String;)V` 表示参数是 `String`、返回值是 `void`；JVM 靠方法名 + 描述符区分重载方法。
 
-- **`<init>`**：实例构造器，对应 Java 的构造方法；必须调用父类构造器 `super()` 或本类其他构造器 `this()`。
-- **`<clinit>`**：类初始化方法，由编译器把静态字段的显式赋值和静态代码块合并生成，类初始化时执行一次；接口也可以有 `<clinit>`，只做字段初始化。
-- 编译期常量（`static final` 基本类型或 String）可能通过 `ConstantValue` 属性赋值，不写进 `<clinit>`。
+**为什么存符号引用？** 编译时，目标类还没有被运行时的 JVM 加载，目标在内存中的地址也没确定，所以 class 文件先记录“要访问谁”。运行时 JVM 加载目标类，再把符号引用解析成**直接引用**，也就是真正能定位目标的指针、偏移量或方法入口。这是动态链接的一部分，详见 [动态链接深入](04_动态链接深入.md)。
 
-## 常见字节码指令
+类加载后，class 文件常量池的内容会进入方法区的**运行时常量池**，解析后的条目保存为直接引用；**字符串常量池**是堆里的另一套字符串复用机制。三者关系见 [常量池体系](07_常量池体系.md)。
 
-| 类别 | 指令 |
-|---|---|
-| 加载/存储 | `iload`/`istore`、`aload`/`astore` 等 |
-| 运算 | `iadd`、`isub`、`imul`、`idiv` 等 |
-| 类型转换 | `i2l`、`l2i` 等 |
-| 对象创建/访问 | `new`、`newarray`、`getfield`、`putfield`、`getstatic`、`putstatic` |
-| 方法调用 | `invokevirtual`（虚方法）、`invokespecial`（构造器/私有/父类）、`invokestatic`（静态）、`invokeinterface`（接口）、`invokedynamic`（动态调用，Lambda 用） |
-| 控制流 | `ifeq`、`goto`、`ireturn`、`areturn`、`return` 等 |
-| 同步 | `monitorenter`、`monitorexit`（synchronized 代码块） |
-| 异常 | `athrow` |
+## `<init>` 和 `<clinit>`
 
-## 怎么查看 class 文件
+| 特殊方法 | 是什么 | 何时执行 |
+|---|---|---|
+| `<init>` | 实例构造方法，对应 Java 的构造方法 | 创建对象时执行，例如 `new A()` |
+| `<clinit>` | 类初始化方法 | 类初始化阶段由 JVM 执行 |
 
-- `javap -v -p Xxx.class`：看版本、常量池、访问标志、字段、方法和 Code 属性。
-- `javap -c Xxx.class`：看反编译后的字节码指令。
-- `xxd Xxx.class | head`：看十六进制，开头是 `cafe babe`。
-- IDE 插件 jclasslib 可以可视化查看。
+- `<init>` 属于对象。编译器把实例字段初始化、实例代码块和构造方法代码放进 `<init>`；每个构造方法对应一个 `<init>`，执行时先调用父类或本类其他构造器。
+- `<clinit>` 属于类。编译器把静态字段的显式赋值和 `static {}` 代码块按源码顺序合并进 `<clinit>`；第一次主动使用类时由 JVM 执行，同一个类加载器下只执行一次，其他线程会等待它完成。
+- 第一次 `new A()` 时，JVM 先执行 `A` 的 `<clinit>` 完成类初始化，再执行 `<init>` 创建对象。
+- `static final` 的编译期常量可能直接通过 `ConstantValue` 属性赋值，不进入 `<clinit>`。
 
-## 面试常追问
+```java
+class A {
+    static int x = 1;   // 进入 <clinit>
+    static { x = 2; }   // 进入 <clinit>
+    A() { }             // 进入 <init>
+}
+```
 
-- **class 文件包含哪些部分？** 魔数、版本号、常量池、访问标志、类/父类/接口、字段、方法、属性。
-- **魔数是多少？为什么需要？** `0xCAFEBABE`，JVM 加载时用它识别 class 文件格式。
-- **版本号有什么用？** major 对应 JDK 版本（JDK 8 = 52、JDK 17 = 61）；高版本 class 不能被低版本 JVM 加载，会报 `UnsupportedClassVersionError`。
-- **常量池里有什么？** 字面量（数字、字符串等）和符号引用（类、字段、方法的名字 + 描述符）。
-- **为什么说 JVM 跨语言？** JVM 只认 class 文件格式，任何语言只要能编译成 class 文件都能在 JVM 上运行。
-- **`Code` 属性里有什么？** `max_stack`、`max_locals`、字节码 `code[]`、异常表 `exception_table` 及其他属性。
-- **为什么抽象方法没有 Code 属性？** 抽象方法只有声明没有方法体。
-- **`<init>` 和 `<clinit>` 区别？** `<init>` 是实例构造器，创建对象时调用；`<clinit>` 是类初始化方法，由静态字段赋值和静态代码块合并生成，类初始化时执行一次。
-- **泛型信息在 class 文件里吗？** 字节码层面泛型被擦除，但 `Signature` 属性保留泛型签名，反射可以拿到。
-- **`invokedynamic` 是干什么的？** JDK 7 引入的动态调用指令，Lambda 和动态语言用它在运行时决定调用目标。
-
-## 面试怎么答
-
-问“说说 class 文件的结构”，按这条线答：
-
-1. **定位**：JVM 能识别的二进制格式，描述一个类的全部信息；JVM 只认 class 文件，所以支持多语言。
-2. **结构**：魔数 `0xCAFEBABE` → 版本号 → 常量池 → 访问标志 → 类/父类/接口 → 字段表 → 方法表 → 属性表。
-3. **常量池**：字面量 + 符号引用（类、字段、方法的名字和描述符），其他部分通过下标引用；运行时解析成直接引用。
-4. **方法**：方法表核心是 `Code` 属性，含 `max_stack`、`max_locals`、字节码和异常表；抽象方法和 native 方法没有 Code。
-5. **特殊点**：`<init>` 构造器、`<clinit>` 类初始化；属性表可扩展（`ConstantValue`、`LineNumberTable`、`Signature` 等）。
-
-**一句话记住：** class 文件 = 魔数 + 版本 + 常量池 + 访问标志 + 类/接口 + 字段 + 方法 + 属性；常量池存字面量和符号引用，方法体的字节码在 Code 属性里。
+**一句话记住：** class 文件是 JVM 的输入；常量池存字面量和符号引用；`<init>` 初始化对象，`<clinit>` 初始化类。
