@@ -1,51 +1,67 @@
-## sendfile 让内核组织文件发送
+# sendfile 与零拷贝
 
-以 Linux 从普通缓冲文件向 TCP Socket 原样发送为例：
+## 一句话定位
+
+sendfile 让内核**直接把文件内容发送到 Socket**，不用先读到应用 buffer 再写出去。配合支持页引用的实现，文件数据从 Page Cache 直接交给网卡发送，省掉两次 CPU 复制——这就是常说的“零拷贝”。
+
+## 传统 read + write 的路径
+
+```text
+磁盘 → DMA → Page Cache
+     → CPU 复制① → 应用 buffer
+     → CPU 复制② → Socket 发送缓冲 → DMA → 网卡
+```
+
+- 两次 CPU 拷贝：Page Cache → 应用 buffer，应用 buffer → Socket 缓冲。
+- 两次 DMA：磁盘 → 内存，内存 → 网卡。
+
+## sendfile 的路径
 
 ```c
 sendfile(socket_fd, file_fd, &offset, count);
 ```
 
-应用指定来源、目标、偏移和数量，内核组织发送。文件内容可以绕过应用 buffer，业务选择和错误处理仍由应用负责。
-
-## 三种路径到底少了哪次复制
-
 ```text
-read + write：
 磁盘 → DMA → Page Cache
-    → CPU 复制① → 应用 buffer
-    → CPU 复制② → Socket 发送数据 → DMA → 网卡
-
-mmap + 普通 Socket write：
-应用通过映射访问文件页 → CPU 复制 → 网络发送数据 → DMA → 网卡
-
-支持文件页引用发送的 sendfile：
-磁盘 → DMA → Page Cache → 发送队列引用文件页
-                         → 驱动安排网卡读取这些数据 → 网络
+     → 发送队列直接引用文件页（不复制到应用 buffer）
+     → 网卡 DMA 读取这些数据发送
 ```
 
-文件已缓存时，可以省掉本次磁盘读取。第三条路径依赖系统和硬件支持，Scatter-Gather 等能力可以把协议头与文件数据分散在不同区域组织发送。
+- 省掉两次 CPU 复制，文件内容不经过用户态。
+- 依赖内核和硬件支持（如 Scatter-Gather）。
 
-| 方式 | 典型文件内容 CPU 复制 |
+## 三种方式对比
+
+| 方式 | 文件内容的 CPU 复制 |
 |---|---|
-| read + 普通 write | 两个主要复制环节 |
-| mmap + 普通 write | 通常省掉第一个，仍有第二个 |
-| 支持页引用的 sendfile | 可以省掉上述两个整块复制环节 |
+| read + write | 2 次 |
+| mmap + write | 1 次（省掉 Page Cache → 应用 buffer） |
+| sendfile（支持页引用） | 0 次 |
 
-**这个计数只描述这些路径中的文件内容复制，不是所有机器和实现的固定总次数。** 协议头、元数据和其他处理仍可能复制。
+## 零拷贝不是没有成本
 
-## 文件页引用不会作为指针传到对端
+- 数据仍要 DMA 搬运，协议栈、网卡、中断、调度都有成本。
+- 文件不在 Page Cache 时仍要读磁盘。
+- sendfile 返回不代表对端已收到或处理；可能只发了一部分，要处理剩余数据和错误。
+- 省的是 CPU 复制，不是网络传输时间。
 
-file_fd 让本机内核找到文件，页引用让内核、驱动找到 RAM 里的数据。真正发到网络上的是字节内容，不是 fd、内存指针或整个 Socket 对象。
+## 常见追问
 
-Socket 发送队列仍存在，只是可以引用原文件页。Linux 手册要求：采用这类零拷贝支持时，转移的文件范围在接收端消费前保持不变；sendfile 返回本身不能说明对端已消费。
+- **零拷贝是什么？** 减少或消除 CPU 在用户态和内核态之间复制数据；sendfile 是典型实现。
+- **read + write 有几次拷贝？** 2 次 DMA + 2 次 CPU 拷贝。
+- **sendfile 省了哪两次？** Page Cache → 应用 buffer、应用 buffer → Socket 缓冲这两次 CPU 拷贝。
+- **mmap + write 是零拷贝吗？** 不是，只省了第一次 CPU 拷贝，仍有 1 次。
+- **sendfile 适合什么场景？** 文件 → Socket 原样发送，如静态文件服务、Kafka 等。
+- **sendfile 有什么限制？** 只能发送文件到 Socket；需要用户态处理/加密时不适用；返回不代表对端收到。
+- **零拷贝是不是不用 CPU？** 不是，DMA、协议栈处理仍要 CPU。
 
-## 零拷贝没有消除其他成本
+## 面试怎么答
 
-RAM、DMA、协议栈、驱动、调度和完成处理都还在。sendfile 通常仍使用 Page Cache，冷文件需要读取，非阻塞 Socket 也不保证文件侧绝不等待。
+1. **传统路径**：read + write 有 2 次 CPU 复制 + 2 次 DMA。
+2. **sendfile**：内核直接把文件页引用放进发送队列，省掉两次 CPU 复制（零拷贝）。
+3. **mmap + write**：只省掉第一次 CPU 复制，仍有 1 次。
+4. **边界**：零拷贝省的是复制，不是网络传输、协议栈和 DMA 成本；sendfile 返回不代表对端收到。
 
-返回值可能只覆盖部分发送，要处理剩余数据、EAGAIN 和错误。它不保证对端应用已读到，更不保证业务持久化。
-
-需要用户态解析、转换或加密时，可能要额外路径或专门的卸载支持。减少复制、减少调用、优化就绪等待是三个不同方向。
+**一句话记住：** read+write 要 2 次 CPU 复制 + 2 次 DMA；sendfile 让文件页从 Page Cache 直接进发送队列，省掉两次 CPU 复制，这就是零拷贝——省的是复制，不是网络传输和所有开销。
 
 参考：[Linux sendfile 手册](https://man7.org/linux/man-pages/man2/sendfile.2.html)。
