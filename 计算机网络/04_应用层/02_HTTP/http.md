@@ -107,26 +107,4 @@ HTTP/3  ：每个流独立有序，流 1 丢包只等流 1，流 3 照常交付
 
 QUIC 为不同流分别处理有序交付，一个流的缺口通常不会阻止其他独立流交付。但它仍有共享拥塞控制、应用依赖和头部解码等待等成本，不能概括成“HTTP/3 一定更快”。
 
-## 常见追问
-
-- **HTTP 和 HTTPS 的区别？** HTTPS = HTTP + TLS：语义不变，多了加密、完整性校验和身份认证。见 [HTTPS](../03_HTTPS与TLS/https.md)。
-- **HTTP 无状态是什么意思？** 服务器不自动记住前一次请求；登录态等由 Cookie/Session/Token 维护。
-- **HTTP/1.1 和 HTTP/2 的区别？** 1.1 默认持久连接、文本报文；HTTP/2 二进制分帧、单连接多路复用、HPACK 头部压缩、流控。
-- **HTTP/2 和 HTTP/3 的区别？** HTTP/2 跑在 TCP 上，HTTP/3 跑在 QUIC（UDP）上；HTTP/3 解决 TCP 层队头阻塞、握手更快、支持连接迁移。
-- **为什么 HTTP/2 还有队头阻塞？** TCP 按字节序交付，丢一个段会卡住整条连接上的所有流。
-- **HTTP/3 为什么用 UDP？** QUIC 在 UDP 之上自己实现可靠传输、多路复用和拥塞控制，绕开 TCP 的按序交付限制；UDP 只是载体，可靠性由 QUIC 保证。
-- **HTTP/3 一定更快吗？** 不一定，取决于丢包率、RTT、网络是否屏蔽 UDP、CPU 成本等。
-- **HTTP/1.1 的 pipelining 是什么？** 客户端可以连续发多个请求不等响应，但响应仍要按请求顺序返回；浏览器基本不用。
-- **Server Push 是什么？** HTTP/2 让服务端主动推资源，实际收益有限，主流浏览器已移除。
-
-## 面试怎么答
-
-1. **定位**：HTTP 是应用层请求-响应协议，定义语义和报文格式；版本演进改的是消息格式和传输方式。
-2. **HTTP/1.0 → 1.1**：1.0 默认短连接；1.1 默认持久连接、Host、chunked，但同连接响应按序 → HTTP 层队头阻塞、头部不压缩、并发靠多连接。
-3. **HTTP/2**：二进制分帧 + 多路复用 + HPACK，解决 HTTP 层排队；但底层 TCP 丢包会阻塞所有流，首次握手仍需 TCP + TLS。
-4. **HTTP/3**：换到 QUIC（UDP），流独立有序、集成 TLS 1.3、连接迁移；代价是 UDP 可能被封、CPU 开销更高。
-5. **无状态**：HTTP 语义无状态，状态由 Cookie/Session/Token 维护；长连接 ≠ 有状态。
-
-**一句话记住：** HTTP/1.1 解决连接复用但响应要排队，HTTP/2 用二进制分帧 + 多路复用 + HPACK 解决 HTTP 层排队，HTTP/3 换到 QUIC 解决 TCP 层队头阻塞；每代都解决了上一代的问题，也留下新的代价。
-
 参考：[RFC 9110：HTTP Semantics](https://www.rfc-editor.org/rfc/rfc9110.html)、[RFC 9113：HTTP/2](https://www.rfc-editor.org/rfc/rfc9113.html)、[RFC 9114：HTTP/3](https://www.rfc-editor.org/rfc/rfc9114.html)。

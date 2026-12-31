@@ -52,15 +52,3 @@
 - 等待锁时会继续持有已经拿到的其他锁，锁顺序不当会死锁。
 
 需要超时、可中断、公平锁、多个条件队列时，用 [ReentrantLock](04_ReentrantLock.md)。
-
-## 面试怎么答
-
-问“说说 synchronized 的原理”时，按这条线答：
-
-1. **用法**：锁的是 `this`、`Class` 对象或指定对象，同一个锁对象才互斥；可重入；异常退出自动释放。
-2. **字节码**：同步代码块是 `monitorenter`/`monitorexit`，同步方法是 `ACC_SYNCHRONIZED`。
-3. **JVM 实现**：每个对象关联 Monitor，HotSpot 用 ObjectMonitor；锁状态记在 Mark Word 里，JDK 8 有偏向锁 → 轻量级锁 → 重量级锁的升级。
-4. **内存语义**：解锁 happens-before 后续加锁，保证可见性；临界区保证互斥。
-5. **局限**：不支持超时、中断、公平、多条件，这些场景用 ReentrantLock。
-
-**一句话记住：** synchronized 是 JVM 层的监视器锁：字节码加解锁，Monitor 负责互斥和等待队列，Mark Word 记录锁状态。

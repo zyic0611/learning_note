@@ -37,27 +37,5 @@ glibc 的常见策略：小于约 128KB 走 brk，大于等于走 mmap（阈值�
 - 小块（brk 堆里的）要等堆顶空闲很多时，brk 收缩才可能归还。
 - 所以进程 RSS 在 free 之后不一定立刻下降；内存碎片、多线程 arena 也会让空闲块留着不还。
 
-## 常见追问
-
-- **malloc 是系统调用吗？** 不是，是 C 库函数；底层向 OS 申请内存用的是 brk/mmap。
-- **malloc 怎么分配内存？** 先找分配器的空闲块/arena，不够再用 brk（小块）或 mmap（大块）向内核申请。
-- **为什么大块用 mmap、小块用 brk？** mmap 可以独立 munmap 还给 OS，适合大块；brk 扩展堆，小块频繁分配释放成本低。128KB 是 glibc 默认阈值，可调。
-- **free 后内存会还给 OS 吗？** 大块 munmap 会还；小块还给分配器复用，堆顶空闲很多时 brk 收缩才可能还，所以 RSS 不一定立刻降。
-- **为什么 malloc 了不写数据不占物理内存？** malloc 返回的是虚拟地址，物理页访问时才分配（缺页中断）。
-- **malloc 的内存是连续的吗？** 虚拟地址连续，物理页不一定连续。
-- **多线程下 malloc 会有锁竞争吗？** glibc 用 per-thread arena 减少竞争；jemalloc/tcmalloc 等也做线程缓存。
-- **malloc 和 mmap 的区别？** malloc 是分配器接口，mmap 是系统调用；malloc 底层可能用 mmap。
-
-## 面试怎么答
-
-1. **malloc 是什么**：C 库的分配器，不是系统调用。
-2. **分配流程**：先找分配器空闲块/arena，不够再用 brk 或 mmap 向内核申请；返回虚拟地址，物理页按需分配。
-3. **brk vs mmap**：brk 扩展堆、释放难归还；mmap 独立映射、munmap 直接归还；glibc 常见阈值 128KB。
-4. **free**：还给分配器复用，不一定还给 OS，所以 RSS 不一定马上降。
-5. **底层**：虚拟地址连续，物理页不一定连续。
-
-**一句话记住：** malloc 是分配器，先从自己的空闲块里拿，不够再用 brk（扩展堆）或 mmap（独立映射）向内核要；free 只是还给分配器，只有 munmap 或堆顶收缩才还给 OS。
-
-相关：[虚拟内存](虚拟内存.md)、[栈与堆](栈与堆.md)、[内存碎片](内存碎片.md)、[文件映射](../04_文件与磁盘IO/mmap.md)。
 
 参考：[Linux malloc 手册](https://man7.org/linux/man-pages/man3/malloc.3.html)。

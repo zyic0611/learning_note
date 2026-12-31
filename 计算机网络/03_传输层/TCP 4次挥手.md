@@ -58,28 +58,4 @@ TCP 是全双工的，两个方向要**分别关闭**：客户端说“我不发
 
 2MSL 后主动关闭方进入 CLOSED。具体时长由实现决定（Linux 是 60 秒）。
 
-## 常见追问
-
-- **四次挥手每一步的状态？** 客户端 FIN（FIN_WAIT_1）→ 服务端 ACK（CLOSE_WAIT，客户端收到进 FIN_WAIT_2）→ 服务端 FIN（LAST_ACK）→ 客户端 ACK（TIME_WAIT，2MSL 后 CLOSED；服务端收到 ACK 后 CLOSED）。
-- **每一步关的是什么通道？** 第 1 步客户端关发送；第 2 步确认后客户端→服务端方向关闭（服务端接收关）；第 3 步服务端关发送；第 4 步确认后服务端→客户端方向关闭（客户端接收关）。
-- **为什么不是三次？** 服务端收到 FIN 时可能还有数据没发完，ACK 和 FIN 要分开；没数据要发时也能合并成三次。
-- **什么是半关闭？** 一方已经 FIN 不再发，但另一方还能继续发；CLOSE_WAIT 就是服务端处在半关闭。
-- **为什么 TIME_WAIT 要等 2MSL？** 防止最后 ACK 丢失后无法重发；让旧连接的延迟报文消失。
-- **TIME_WAIT 在客户端还是服务端？** 在主动关闭方，谁先 close 谁 TIME_WAIT。
-- **CLOSE_WAIT 大量堆积说明什么？** 被动关闭方的应用没有及时 close，查代码和连接池。
-- **TIME_WAIT 很多是故障吗？** 不是，是正常状态；客户端短连接多会耗临时端口，服务端主动关闭时占内核状态。
-- **FIN 丢了会怎样？** 会重传；主动关闭方等不到 ACK 会重传 FIN。
-- **最后一次 ACK 丢了会怎样？** 服务端重传 FIN，TIME_WAIT 里的客户端能再回 ACK。
-- **同时关闭？** FIN_WAIT_1 → CLOSING → TIME_WAIT。
-
-## 面试怎么答
-
-1. **前提**：TCP 全双工，两个方向要分别关闭。
-2. **四步**：客户端 FIN（FIN_WAIT_1，关自己的发送通道）→ 服务端 ACK（CLOSE_WAIT，客户端进 FIN_WAIT_2）→ 服务端 FIN（LAST_ACK，关自己的发送通道）→ 客户端 ACK（TIME_WAIT，2MSL 后 CLOSED；服务端收到 ACK 进 CLOSED）。
-3. **为什么四次**：服务端 ACK 和 FIN 可能分开发，中间是半关闭。
-4. **TIME_WAIT**：在主动关闭方，等 2MSL，处理最后 ACK 丢失和旧报文。
-5. **排障**：CLOSE_WAIT 看应用有没有 close，TIME_WAIT 是正常状态。
-
-**一句话记住：** 四次挥手 = 两个方向各一次 FIN + ACK：客户端 FIN（关发送，FIN_WAIT_1）→ 服务端 ACK（CLOSE_WAIT）→ 服务端 FIN（关发送，LAST_ACK）→ 客户端 ACK（TIME_WAIT，等 2MSL）；谁主动关闭谁 TIME_WAIT。
-
 参考：[RFC 9293：TCP 连接终止](https://www.rfc-editor.org/rfc/rfc9293.html#section-3.6)。
