@@ -58,6 +58,6 @@ glibc 的常见策略：小于约 128KB 走 brk，大于等于走 mmap（阈值�
 
 **一句话记住：** malloc 是分配器，先从自己的空闲块里拿，不够再用 brk（扩展堆）或 mmap（独立映射）向内核要；free 只是还给分配器，只有 munmap 或堆顶收缩才还给 OS。
 
-相关：[虚拟内存](虚拟内存.md)、[内存碎片](内存碎片.md)、[文件映射](../04_文件与磁盘IO/mmap.md)。
+相关：[虚拟内存](虚拟内存.md)、[栈与堆](栈与堆.md)、[内存碎片](内存碎片.md)、[文件映射](../04_文件与磁盘IO/mmap.md)。
 
 参考：[Linux malloc 手册](https://man7.org/linux/man-pages/man3/malloc.3.html)。
