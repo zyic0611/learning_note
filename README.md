@@ -79,7 +79,7 @@ TCP、HTTP、连接关闭与 Keepalive 的通用原理在计算机网络中；So
 
 | 目录 | 篇数 | 重点 |
 |---|---:|---|
-| [操作系统](操作系统) | 25 | 整体数据通路、CPU 与执行、进程线程、虚拟内存、文件与网络 I/O、持久化和零拷贝 |
+| [操作系统](操作系统) | 26 | 整体数据通路、CPU 与执行、进程线程、虚拟内存、文件与网络 I/O、持久化和零拷贝 |
 | [计算机网络](计算机网络) | 27 | 整体链路、链路层、网络层、TCP / UDP、DNS、HTTP、HTTPS 与 TLS |
 | [Java](java) | 77 | basic、Collections、JUC、JVM：语言语义、集合、并发机制与运行时 |
 | [Spring Boot 生态](springboot生态) | 10 | IoC / DI、AOP、Bean 生命周期、自动配置、循环依赖、事务与 Spring Security |
